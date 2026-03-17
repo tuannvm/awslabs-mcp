@@ -20,7 +20,7 @@ from awslabs.aws_api_mcp_server.server import (
     suggest_aws_commands,
 )
 from botocore.exceptions import NoCredentialsError
-from fastmcp.server.auth import JWTVerifier
+from fastmcp.server.auth import JWTVerifier, OIDCProxy
 from fastmcp.server.elicitation import AcceptedElicitation
 from tests.fixtures import TEST_CREDENTIALS, DummyCtx
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1272,7 +1272,7 @@ def test_get_server_auth_auth_type_not_set():
     """Test get_server_auth raises ValueError when AUTH_TYPE is not set for streamable-http."""
     with pytest.raises(
         ValueError,
-        match='TRANSPORT="streamable-http" requires the following environment variable to be set: AUTH_TYPE to `no-auth` or `oauth`',
+        match='TRANSPORT="streamable-http" requires the following environment variable to be set: AUTH_TYPE to `no-auth`, `oauth`, or `oidc-proxy`',
     ):
         get_server_auth()
 
@@ -1283,7 +1283,7 @@ def test_get_server_auth_invalid_auth_type():
     """Test get_server_auth raises ValueError when AUTH_TYPE has invalid value for streamable-http."""
     with pytest.raises(
         ValueError,
-        match='TRANSPORT="streamable-http" requires the following environment variable to be set: AUTH_TYPE to `no-auth` or `oauth`',
+        match='TRANSPORT="streamable-http" requires the following environment variable to be set: AUTH_TYPE to `no-auth`, `oauth`, or `oidc-proxy`',
     ):
         get_server_auth()
 
@@ -1340,6 +1340,55 @@ def test_get_server_auth_oauth_valid():
     # Verify the JWTVerifier is configured correctly
     assert auth_provider.issuer == 'https://issuer.example.com'
     assert auth_provider.jwks_uri == 'https://example.com/jwks'
+
+
+@patch('awslabs.aws_api_mcp_server.core.common.config.TRANSPORT', 'streamable-http')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_TYPE', 'oidc-proxy')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CONFIG_URL', None)
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CLIENT_ID', 'client-id')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CLIENT_SECRET', 'client-secret')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_BASE_URL', 'https://mcp.example.com')
+def test_get_server_auth_oidc_proxy_missing_config_url():
+    """Test get_server_auth raises ValueError when AUTH_OIDC_CONFIG_URL is missing."""
+    with pytest.raises(
+        ValueError,
+        match='AUTH_TYPE="oidc-proxy" requires the following environment variables to be set: AUTH_OIDC_CONFIG_URL, AUTH_OIDC_CLIENT_ID, and AUTH_OIDC_CLIENT_SECRET',
+    ):
+        get_server_auth()
+
+
+@patch('awslabs.aws_api_mcp_server.core.common.config.TRANSPORT', 'streamable-http')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_TYPE', 'oidc-proxy')
+@patch(
+    'awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CONFIG_URL',
+    'https://example.okta.com/.well-known/openid-configuration',
+)
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CLIENT_ID', 'client-id')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CLIENT_SECRET', 'client-secret')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_BASE_URL', None)
+def test_get_server_auth_oidc_proxy_missing_base_url():
+    """Test get_server_auth raises ValueError when AUTH_OIDC_BASE_URL is missing."""
+    with pytest.raises(
+        ValueError,
+        match='AUTH_TYPE="oidc-proxy" requires AUTH_OIDC_BASE_URL to be set',
+    ):
+        get_server_auth()
+
+
+@patch('awslabs.aws_api_mcp_server.core.common.config.TRANSPORT', 'streamable-http')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_TYPE', 'oidc-proxy')
+@patch(
+    'awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CONFIG_URL',
+    'https://example.okta.com/.well-known/openid-configuration',
+)
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CLIENT_ID', 'client-id')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_CLIENT_SECRET', 'client-secret')
+@patch('awslabs.aws_api_mcp_server.core.common.config.AUTH_OIDC_BASE_URL', 'https://mcp.example.com')
+def test_get_server_auth_oidc_proxy_valid():
+    """Test get_server_auth returns OIDCProxy with valid oidc-proxy configuration."""
+    auth_provider = get_server_auth()
+
+    assert isinstance(auth_provider, OIDCProxy)
 
 
 @patch('awslabs.aws_api_mcp_server.server.call_aws_helper')

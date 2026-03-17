@@ -17,7 +17,7 @@ import os
 import tempfile
 from awslabs.aws_api_mcp_server import __version__
 from enum import Enum
-from fastmcp.server.auth import JWTVerifier
+from fastmcp.server.auth import JWTVerifier, OIDCProxy
 from fastmcp.server.dependencies import get_context
 from loguru import logger
 from pathlib import Path
@@ -145,17 +145,38 @@ def get_server_auth():
     if TRANSPORT != 'streamable-http':
         return auth_provider
 
-    if not AUTH_TYPE or AUTH_TYPE not in ['no-auth', 'oauth']:
+    if not AUTH_TYPE or AUTH_TYPE not in ['no-auth', 'oauth', 'oidc-proxy']:
         raise ValueError(
-            'TRANSPORT="streamable-http" requires the following environment variable to be set: AUTH_TYPE to `no-auth` or `oauth`'
+            'TRANSPORT="streamable-http" requires the following environment variable to be set: '
+            'AUTH_TYPE to `no-auth`, `oauth`, or `oidc-proxy`'
         )
 
     if AUTH_TYPE == 'no-auth':
         return auth_provider
 
+    if AUTH_TYPE == 'oidc-proxy':
+        if not AUTH_OIDC_CONFIG_URL or not AUTH_OIDC_CLIENT_ID or not AUTH_OIDC_CLIENT_SECRET:
+            raise ValueError(
+                'AUTH_TYPE="oidc-proxy" requires the following environment variables to be set: '
+                'AUTH_OIDC_CONFIG_URL, AUTH_OIDC_CLIENT_ID, and AUTH_OIDC_CLIENT_SECRET'
+            )
+        if not AUTH_OIDC_BASE_URL:
+            raise ValueError(
+                'AUTH_TYPE="oidc-proxy" requires AUTH_OIDC_BASE_URL to be set to the '
+                "public URL of this MCP server (e.g. 'https://mcp.example.com')"
+            )
+        auth_provider = OIDCProxy(
+            config_url=AUTH_OIDC_CONFIG_URL,
+            client_id=AUTH_OIDC_CLIENT_ID,
+            client_secret=AUTH_OIDC_CLIENT_SECRET,
+            base_url=AUTH_OIDC_BASE_URL,
+        )
+        return auth_provider
+
     if not AUTH_ISSUER or not AUTH_JWKS_URI:
         raise ValueError(
-            'AUTH_TYPE="oauth" requires the following environment variables to be set: AUTH_ISSUER and AUTH_JWKS_URI'
+            'AUTH_TYPE="oauth" requires the following environment variables to be set: '
+            'AUTH_ISSUER and AUTH_JWKS_URI'
         )
 
     auth_provider = JWTVerifier(issuer=AUTH_ISSUER, jwks_uri=AUTH_JWKS_URI)
@@ -192,3 +213,9 @@ MAX_BATCH_COMMANDS = 20
 AUTH_TYPE = os.getenv('AUTH_TYPE')
 AUTH_ISSUER = os.getenv('AUTH_ISSUER')
 AUTH_JWKS_URI = os.getenv('AUTH_JWKS_URI')
+
+# OIDC Proxy Configuration (for AUTH_TYPE="oidc-proxy")
+AUTH_OIDC_CONFIG_URL = os.getenv('AUTH_OIDC_CONFIG_URL')
+AUTH_OIDC_CLIENT_ID = os.getenv('AUTH_OIDC_CLIENT_ID')
+AUTH_OIDC_CLIENT_SECRET = os.getenv('AUTH_OIDC_CLIENT_SECRET')
+AUTH_OIDC_BASE_URL = os.getenv('AUTH_OIDC_BASE_URL')
